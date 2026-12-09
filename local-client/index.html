@@ -6,9 +6,15 @@
 <h1>Mac passkey approval</h1>
 <p>Use a disposable passkey for credential-bridge.localhost.</p>
 <p><button id="enroll" disabled>Create test passkey on this Mac</button></p>
+<p><button id="pair" disabled>Generate pairing code</button>
+<output id="code"></output></p>
+<p id="relay-status" role="status"></p>
+<p><button id="relay-approve" disabled>Approve paired request</button></p>
+<details><summary>Manual handoff</summary>
 <label>Request from Chromium <textarea id="ticket" rows="4" cols="60"></textarea></label>
 <p><button id="sign" disabled>Approve with my local passkey</button></p>
 <label>Assertion to copy <textarea id="result" rows="5" cols="60" readonly></textarea></label>
+</details>
 <p id="status" role="status"></p>
 <script type="module" src="./client.js"></script>
 </html>

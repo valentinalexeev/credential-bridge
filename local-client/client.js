@@ -1,5 +1,16 @@
 import { LOCAL_ORIGIN, RP_ID, readTicket } from "../chrome-diagnostic/forwarding.mjs";
 
+import { relayRequest } from "../chrome-diagnostic/relay.mjs";
+
+const pair = document.querySelector("#pair");
+const codeOutput = document.querySelector("#code");
+const relayStatus = document.querySelector("#relay-status");
+const relayApprove = document.querySelector("#relay-approve");
+let code;
+let pending;
+let approving = false;
+let pollVersion = 0;
+
 const enroll = document.querySelector("#enroll");
 const sign = document.querySelector("#sign");
 const result = document.querySelector("#result");
@@ -26,7 +37,7 @@ if (location.origin !== LOCAL_ORIGIN) {
 } else if (!window.PublicKeyCredential?.parseRequestOptionsFromJSON) {
   status.textContent = "This browser does not support WebAuthn request JSON decoding.";
 } else {
-  enroll.disabled = sign.disabled = false;
+  enroll.disabled = sign.disabled = pair.disabled = false;
 }
 
 enroll.addEventListener("click", () => run(async () => {
@@ -49,3 +60,61 @@ sign.addEventListener("click", () => run(async () => {
   result.value = JSON.stringify(credential.toJSON());
   return "Copy the signed assertion back to Chromium.";
 }));
+
+pair.addEventListener("click", () => {
+  code = Array.from(crypto.getRandomValues(new Uint8Array(8)), byte =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  codeOutput.value = code;
+  pending = null;
+  relayApprove.disabled = true;
+  relayStatus.textContent = "Enter this code in the remote extension.";
+  void poll(++pollVersion);
+});
+
+async function poll(version) {
+  const activeCode = code;
+  try {
+    const request = await relayRequest("/api", "/pending", activeCode);
+    if (version !== pollVersion || approving) return;
+    pending = request ? readTicket(request) : null;
+    relayApprove.disabled = pending === null;
+    if (pending) {
+      relayStatus.textContent = "Remote Chromium requested a passkey assertion.";
+    } else if (relayStatus.textContent.startsWith("Remote Chromium")) {
+      relayStatus.textContent = "Waiting for a new remote request.";
+    }
+  } catch (error) {
+    if (version === pollVersion && !approving) {
+      pending = null;
+      relayApprove.disabled = true;
+      relayStatus.textContent = error.message;
+    }
+  } finally {
+    if (version === pollVersion) setTimeout(() => void poll(version), 1_000);
+  }
+}
+
+relayApprove.addEventListener("click", async () => {
+  const ticket = pending;
+  if (!ticket || approving) return;
+  const activeCode = code;
+  approving = true;
+  pair.disabled = relayApprove.disabled = true;
+  relayStatus.textContent = "Waiting for local passkey approval…";
+  try {
+    const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(ticket);
+    const credential = await navigator.credentials.get({ publicKey });
+    await relayRequest("/api", "/assertion", activeCode, "POST", {
+      challenge: ticket.challenge,
+      assertion: credential.toJSON(),
+    });
+    pending = null;
+    relayStatus.textContent = "Assertion sent to remote Chromium.";
+  } catch (error) {
+    relayStatus.textContent = error.message;
+  } finally {
+    pair.disabled = false;
+    approving = false;
+  }
+});

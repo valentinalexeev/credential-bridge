@@ -77,7 +77,7 @@ getButton.addEventListener("click", () => run(async () => {
 }));
 
 forwardButton.addEventListener("click", () => run(async () => {
-  status.textContent = "Copy the pending request from the remote extension to the Mac.";
+  status.textContent = "Approve the pending request on your Mac.";
   await navigator.credentials.get({ publicKey: {
     rpId: hostname,
     challenge: randomBytes(),

@@ -1,11 +1,13 @@
 const buttons = document.querySelectorAll("button");
 const status = document.querySelector("[role=status]");
 const requestField = document.querySelector("#request");
+const codeField = document.querySelector("#code");
 const assertionField = document.querySelector("#assertion");
 
 const messages = {
   attach: "Diagnostic attached.",
   forward: "Forwarding attached for the controlled test domain.",
+  pair: "Paired forwarding attached. Keep this tab open.",
   detach: "Diagnostic detached.",
   read: "Copy the request to the Mac approval page.",
   complete: "Assertion returned to Chromium.",
@@ -16,9 +18,9 @@ for (const button of buttons) {
     buttons.forEach(control => { control.disabled = true; });
     const action = button.id;
     try {
-      const message = action === "complete"
-        ? { action, assertion: assertionField.value.trim() }
-        : { action };
+      const message = { action };
+      if (action === "complete") message.assertion = assertionField.value.trim();
+      if (action === "pair") message.code = codeField.value;
       const result = await chrome.runtime.sendMessage(message);
       if (!result?.ok) throw new Error(result?.error || "The operation failed.");
       requestField.value = result.ticket ? JSON.stringify(result.ticket) : "";
@@ -36,3 +38,17 @@ for (const button of buttons) {
     }
   });
 }
+
+async function poll() {
+  try {
+    const result = await chrome.runtime.sendMessage({ action: "poll" });
+    if (result?.completed) status.textContent = messages.complete;
+    if (result?.ok === false) status.textContent = result.error;
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    setTimeout(poll, 1_000);
+  }
+}
+
+void poll();

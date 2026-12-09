@@ -4,7 +4,9 @@ import json
 import subprocess
 import tempfile
 import unittest
+from http.client import HTTPConnection
 from pathlib import Path
+from secrets import token_hex
 
 from selenium import webdriver
 from selenium.webdriver.common.by import By
@@ -76,7 +78,7 @@ class BrowserTest(unittest.TestCase):
         self.browser.find_element(By.ID, "get").click()
         self.wait_for_text(STATUS, "The browser returned an assertion")
 
-    def test_assertion_handoff_between_two_browser_profiles(self):
+    def test_paired_assertion_handoff_between_two_browser_profiles(self):
         server = self.enterContext(subprocess.Popen(
             ["python3", "/app/local-client/serve.py"],
             stdout=subprocess.PIPE, text=True,
@@ -91,24 +93,26 @@ class BrowserTest(unittest.TestCase):
         local_wait = WebDriverWait(local, 10)
         local_wait.until(conditions.text_to_be_present_in_element(STATUS, "Created "))
 
-        self.open_popup()
-        self.browser.find_element(By.ID, "forward").click()
-        self.wait_for_text((By.CSS_SELECTOR, "[role=status]"), "Forwarding attached")
-        self.browser.get("http://credential-bridge.localhost:8765/")
-        self.browser.find_element(By.ID, "forward").click()
-        self.wait_for_text(STATUS, "Copy the pending request")
+        local.find_element(By.ID, "pair").click()
+        code = local.find_element(By.ID, "code").get_property("value")
+        self.assertRegex(code, r"^[0-9a-f]{16}$")
 
+        self.browser.get("http://credential-bridge.localhost:8765/")
+        fixture_tab = self.browser.current_window_handle
         self.browser.switch_to.new_window("tab")
         self.open_popup()
-        self.browser.find_element(By.ID, "read").click()
-        self.wait_for_text((By.CSS_SELECTOR, "[role=status]"), "Copy the request")
-        request = self.browser.find_element(By.ID, "request").get_property("value")
-        local.find_element(By.ID, "ticket").send_keys(request)
-        local.find_element(By.ID, "sign").click()
-        local_wait.until(conditions.text_to_be_present_in_element(STATUS, "Copy the signed assertion"))
-        assertion = local.find_element(By.ID, "result").get_property("value")
-        self.browser.find_element(By.ID, "assertion").send_keys(assertion)
-        self.browser.find_element(By.ID, "complete").click()
+        control_tab = self.browser.current_window_handle
+        self.browser.find_element(By.ID, "code").send_keys(code)
+        self.browser.find_element(By.ID, "pair").click()
+        self.wait_for_text((By.CSS_SELECTOR, "[role=status]"), "Paired forwarding attached")
+        self.browser.switch_to.window(fixture_tab)
+        self.browser.find_element(By.ID, "forward").click()
+
+        approve = local_wait.until(conditions.element_to_be_clickable((By.ID, "relay-approve")))
+        approve.click()
+        local_wait.until(conditions.text_to_be_present_in_element(
+            (By.ID, "relay-status"), "Assertion sent to remote Chromium"))
+        self.browser.switch_to.window(control_tab)
         self.wait_for_text((By.CSS_SELECTOR, "[role=status]"), "Assertion returned")
         self.browser.close()
         self.browser.switch_to.window(self.browser.window_handles[0])
@@ -144,6 +148,36 @@ class BrowserTest(unittest.TestCase):
             return expected in text
 
         self.wait.until(has_text, message=f"Expected {expected!r} at {self.browser.current_url}")
+
+
+class RelayTest(unittest.TestCase):
+    def test_pairing_isolation_and_single_delivery(self):
+        code, other_code = token_hex(8), token_hex(8)
+        ticket = {"rpId": "credential-bridge.localhost", "challenge": "a" * 43}
+
+        def call(method, path, token, body=None):
+            connection = HTTPConnection("127.0.0.1", 8767, timeout=5)
+            try:
+                connection.request(method, path, body=None if body is None else json.dumps(body),
+                                   headers={"Authorization": f"Bearer {token}"})
+                response = connection.getresponse()
+                payload = response.read()
+                return response.status, json.loads(payload) if payload else None
+            finally:
+                connection.close()
+
+        self.assertEqual(call("GET", "/pending", ""), (401, None))
+        self.assertEqual(call("POST", "/request", code, ticket), (201, None))
+        self.addCleanup(call, "DELETE", "/request", code, ticket)
+        self.assertEqual(call("GET", "/pending", other_code), (204, None))
+        self.assertEqual(call("GET", "/pending", code), (200, ticket))
+        result = {"challenge": ticket["challenge"], "assertion": {"test": True}}
+        self.assertEqual(call("POST", "/assertion", other_code, result), (409, None))
+        self.assertEqual(call("POST", "/assertion", code, {**result, "challenge": "b" * 43}),
+                         (409, None))
+        self.assertEqual(call("POST", "/assertion", code, result), (204, None))
+        self.assertEqual(call("GET", "/assertion", code), (200, result["assertion"]))
+        self.assertEqual(call("GET", "/assertion", code), (204, None))
 
 
 if __name__ == "__main__":

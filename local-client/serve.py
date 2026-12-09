@@ -1,3 +1,4 @@
+from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -6,6 +7,7 @@ ROOT = Path(__file__).resolve().parent.parent
 HOSTNAME = "credential-bridge.localhost:8766"
 ASSETS = {
     "/local-client/": ("local-client/index.html", "text/html"),
+    "/chrome-diagnostic/relay.mjs": ("chrome-diagnostic/relay.mjs", "text/javascript"),
     "/local-client/client.js": ("local-client/client.js", "text/javascript"),
     "/chrome-diagnostic/forwarding.mjs": (
         "chrome-diagnostic/forwarding.mjs", "text/javascript"
@@ -15,6 +17,8 @@ ASSETS = {
 
 class ApprovalHandler(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == "/api/pending":
+            return self.relay("/pending")
         if self.headers.get("Host") != HOSTNAME or self.path not in ASSETS:
             self.send_error(404)
             return
@@ -25,7 +29,49 @@ class ApprovalHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(payload)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Security-Policy",
-                         "default-src 'none'; script-src 'self'; frame-ancestors 'none'")
+                         "default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'")
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def do_POST(self):
+        if self.path != "/api/assertion":
+            return self.send_error(404)
+        if self.headers.get("Origin") != f"http://{HOSTNAME}":
+            return self.send_error(403)
+        return self.relay("/assertion")
+
+    def relay(self, endpoint):
+        if self.headers.get("Host") != HOSTNAME:
+            return self.send_error(404)
+        auth = self.headers.get("Authorization")
+        if not auth:
+            return self.send_error(401)
+        body = None
+        if self.command == "POST":
+            try:
+                size = int(self.headers.get("Content-Length", 0))
+            except ValueError:
+                return self.send_error(400)
+            if not 0 < size <= 16_384:
+                return self.send_error(413)
+            body = self.rfile.read(size)
+
+        connection = HTTPConnection("127.0.0.1", 8767, timeout=2)
+        try:
+            connection.request(self.command, endpoint, body=body,
+                               headers={"Authorization": auth, "Content-Type": "application/json"})
+            response = connection.getresponse()
+            payload = response.read(16_385)
+            if len(payload) > 16_384:
+                return self.send_error(502)
+        except (OSError, HTTPException):
+            return self.send_error(502, "Start the Credential Bridge Compose relay")
+        finally:
+            connection.close()
+        self.send_response(response.status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
         self.wfile.write(payload)
 

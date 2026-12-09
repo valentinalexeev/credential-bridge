@@ -92,9 +92,8 @@ The suite opens the noVNC page and checks for an RFB greeting over its
 WebSocket endpoint. It then uses a separate Chromium profile to verify
 that the attached extension rejects passkey creation. After detaching
 the extension, it verifies creation and assertion with Chromium's virtual
-authenticator. These tests cover the current diagnostic and local browser
-flow. Live forwarding and Apple Passwords or 1Password integration
-require separate tests.
+authenticator. It also exercises paired forwarding between two browser
+profiles. Live Apple Passwords and 1Password integration require separate tests.
 
 The desktop port is bound to host loopback. Use `NOVNC_PORT=16080` with
 the Compose command if port 6091 is already in use, and open noVNC on the
@@ -109,38 +108,51 @@ docker compose down
 
 ## Forward a test passkey from the Mac
 
-This experimental flow uses an explicit copy-and-paste handoff for
-`credential-bridge.localhost`. Run the approval server on your Mac from
-your trusted checkout. It binds to loopback on port 8766. If you have an
-older fixture server on 8766, stop that fixture before starting this
-server.
+Paired forwarding is limited to the disposable test RP
+`credential-bridge.localhost`. Start the noVNC desktop and run the
+approval server on your Mac from your trusted checkout:
 
 ```sh
 docker compose up --build -d --wait
 python3 local-client/serve.py
 ```
 
-1. In **Safari or Chrome on your Mac**, open the
+The Mac page listens on loopback port 8766. The Compose relay is bound
+to host loopback port 8767. If an older approval server is running,
+restart it to load the relay endpoints.
+
+1. In Safari or Chrome on your Mac, open the
    [Mac approval page](http://credential-bridge.localhost:8766/local-client/).
    Click **Create test passkey on this Mac** and choose 1Password.
-2. In the [noVNC desktop](http://127.0.0.1:6091/vnc.html?autoconnect=1&resize=scale),
-   open `http://credential-bridge.localhost:8765` in remote Chromium.
-   Open the extension popup and click **Attach forwarding**.
-3. Click **Request Mac passkey** on the remote fixture. Reopen the
-   extension popup and click **Read pending request**. Copy its JSON
-   to **Request from Chromium** on the Mac approval page. Use noVNC's
-   clipboard panel to move the text between desktops if needed.
-4. Click **Approve with my local passkey**, choose the test passkey, and
-   copy the resulting assertion into **Assertion from Mac** in the remote
-   extension. Click **Return assertion**. The remote fixture should show
-   **Chromium received the assertion from the Mac.**
+   Reuse an existing disposable passkey for this test RP if you have one.
+2. On the Mac page, click **Generate pairing code**. In the
+   [noVNC desktop](http://127.0.0.1:6091/vnc.html?autoconnect=1&resize=scale),
+   open the following address in a separate remote Chromium tab:
+
+   ```text
+   chrome-extension://lfnjbbnjnakmipljkljnnmnepeefkgnj/popup.html
+   ```
+
+3. Enter the pairing code in **Mac pairing code**, then click
+   **Attach paired forwarding**. Keep the extension tab open so it can
+   deliver the assertion. In a second remote Chromium tab, open
+   `http://credential-bridge.localhost:8765` and click **Request Mac passkey**.
+4. Click **Approve paired request** on the Mac and confirm in 1Password.
+   The relay returns the assertion automatically. The remote fixture
+   should show **Chromium received the assertion from the Mac.**
 5. Click **Detach diagnostic** and delete the disposable passkey from
    1Password when finished.
 
-The pending request stays open for up to five minutes. **Read pending
-request** shows how much time is left. If it expires, start a fresh request
-from step 3 and approve the new challenge. Forwarding covers assertions for this test RP only.
-The fixture checks that Chromium receives the assertion. It has no
-application server or account state and does not verify signatures.
-The Chrome proxy event lacks authenticated caller-origin metadata,
-so this flow is restricted to a disposable test profile and test RP.
+A pending request expires after five minutes. The relay holds requests
+and assertions in memory, consumes each returned assertion once, and
+never receives the private key. The pairing code is a relay bearer
+token for this test session. The fixture confirms Chromium receives the
+assertion. It has no application server or account state and does not
+verify signatures. The Chrome proxy event lacks authenticated
+caller-origin metadata, so use a disposable profile and test RP.
+
+For an explicit clipboard handoff, select **Attach forwarding** in the
+extension instead. Click **Read pending request** and paste its JSON into
+the Mac page's **Manual handoff** section. Use **Approve with my local
+passkey**, then paste the resulting assertion into the extension and
+click **Return assertion**.
