@@ -6,7 +6,7 @@ services:
     init: true
     shm_size: 512m
     ports:
-      - "127.0.0.1:${NOVNC_PORT:-6080}:6080"
+      - "127.0.0.1:${NOVNC_PORT:-6091}:6080"
     healthcheck:
       test: ["CMD", "python3", "/app/docker/healthcheck.py"]
       interval: 2s
