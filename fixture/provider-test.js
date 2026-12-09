@@ -7,7 +7,10 @@ const status = document.querySelector("#status");
 let credentialId;
 
 document.querySelector("#origin").textContent = location.origin;
-const { hostname, protocol } = location;
+const { hostname, protocol, origin } = location;
+const verifiedOrigin = origin === "http://credential-bridge.localhost:8765" ||
+  origin === "http://credential-bridge.localhost:8769";
+document.querySelector("#verified-entry").hidden = verifiedOrigin;
 const isLoopbackName = hostname === "localhost" || hostname.endsWith(".localhost");
 const isIpAddress = /^\d+\.\d+\.\d+\.\d+$/.test(hostname) || hostname.startsWith("[");
 
@@ -17,7 +20,7 @@ if (!window.isSecureContext || isIpAddress || (protocol !== "https:" && !isLoopb
   status.textContent = "WebAuthn is unavailable in this browser context.";
 } else {
   createButton.disabled = false;
-  if (hostname === "credential-bridge.localhost") {
+  if (verifiedOrigin) {
     forwardButton.hidden = false;
     forwardButton.disabled = false;
     loginButton.hidden = false;
