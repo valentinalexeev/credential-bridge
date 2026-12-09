@@ -1,0 +1,57 @@
+const createButton = document.querySelector("#create");
+const getButton = document.querySelector("#get");
+const status = document.querySelector("#status");
+let credentialId;
+
+function randomBytes() {
+  return crypto.getRandomValues(new Uint8Array(32));
+}
+
+async function run(operation) {
+  createButton.disabled = true;
+  getButton.disabled = true;
+  status.textContent = "Waiting for Chrome and the passkey provider…";
+  try {
+    status.textContent = await operation();
+  } catch (error) {
+    status.textContent = `WebAuthn failed (${error.name}): ${error.message}`;
+  } finally {
+    createButton.disabled = false;
+    getButton.disabled = credentialId === undefined;
+  }
+}
+
+createButton.addEventListener("click", () => run(async () => {
+  const userId = randomBytes();
+  const testName = `bridge-test-${Array.from(userId.slice(0, 4), byte =>
+    byte.toString(16).padStart(2, "0")
+  ).join("")}`;
+  const credential = await navigator.credentials.create({
+    publicKey: {
+      challenge: randomBytes(),
+      rp: { name: "Credential Bridge Test" },
+      user: { id: userId, name: testName, displayName: testName },
+      pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+      authenticatorSelection: {
+        residentKey: "required",
+        userVerification: "required",
+      },
+      attestation: "none",
+      timeout: 60_000,
+    },
+  });
+  credentialId = credential.rawId;
+  return `Created ${testName}. Request an assertion to test sign-in.`;
+}));
+
+getButton.addEventListener("click", () => run(async () => {
+  await navigator.credentials.get({
+    publicKey: {
+      challenge: randomBytes(),
+      allowCredentials: [{ type: "public-key", id: credentialId }],
+      userVerification: "required",
+      timeout: 60_000,
+    },
+  });
+  return "Chrome returned an assertion for the test passkey.";
+}));
