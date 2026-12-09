@@ -51,6 +51,13 @@ class BrowserTest(unittest.TestCase):
         browser.set_script_timeout(10)
         return browser
 
+    def test_home_links_to_verified_fixture_and_extension(self):
+        self.browser.get("http://credential-bridge.localhost:8769/home.html")
+        address = self.browser.find_element(By.ID, "extension-address").get_property("value")
+        self.assertEqual(address, f"chrome-extension://{extension_id()}/popup.html")
+        self.browser.find_element(By.LINK_TEXT, "Verified sign-in fixture").click()
+        self.assertTrue(self.browser.find_element(By.ID, "login").is_displayed())
+
     def test_novnc_websocket_reaches_vnc_server(self):
         self.browser.get("http://localhost:6080/vnc.html")
         banner = self.browser.execute_async_script("""
@@ -89,7 +96,8 @@ class BrowserTest(unittest.TestCase):
         self.assertIn("Mac approval page:", server.stdout.readline())
 
         local = self.open_browser(load_extension=False)
-        local.get("http://credential-bridge.localhost:8766/local-client/")
+        local.get("http://credential-bridge.localhost:8766/")
+        local.find_element(By.LINK_TEXT, "Mac approval page").click()
         self.add_virtual_authenticator(local)
         local.find_element(By.ID, "register").click()
         local_wait = WebDriverWait(local, 10)

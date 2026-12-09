@@ -76,8 +76,10 @@ Start the disposable Linux desktop from the repository root:
 docker compose up --build -d --wait
 ```
 
-Open [the noVNC desktop](http://127.0.0.1:6091/vnc.html?autoconnect=1&resize=scale).
-Chromium opens the fixture in the container and preloads the diagnostic
+Open the [Credential Bridge home page](http://credential-bridge.localhost:8766/)
+for all test links and the extension address, or open
+[the noVNC desktop](http://127.0.0.1:6091/vnc.html?autoconnect=1&resize=scale).
+Chromium opens the home page in the container and preloads the diagnostic
 extension. To inspect the extension or reproduce the rejection manually,
 follow the Chrome proxy diagnostic steps starting with the service worker
 console. Use the puzzle-piece menu to open **Credential Bridge Diagnostic**.

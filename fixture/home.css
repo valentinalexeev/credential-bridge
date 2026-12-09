@@ -1,0 +1,40 @@
+:root {
+  color-scheme: light dark;
+  font: 1rem/1.55 system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-width: 43rem;
+  margin: 2.5rem auto;
+  padding: 0 1.25rem;
+}
+
+section, footer {
+  margin-top: 1.75rem;
+  border-top: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  padding-top: 0.75rem;
+}
+
+li + li {
+  margin-top: 0.35rem;
+}
+
+.address {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.address input {
+  flex: 1 1 24rem;
+  min-width: 0;
+}
+
+.address input, button {
+  font: inherit;
+  padding: 0.45rem 0.6rem;
+}

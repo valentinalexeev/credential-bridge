@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Credential Bridge</title>
+<link rel="stylesheet" href="/home.css">
+<main>
+  <h1>Credential Bridge</h1>
+  <section>
+    <h2>On your Mac</h2>
+    <ul>
+      <li><a href="http://credential-bridge.localhost:8766/local-client/">Mac approval page</a> for passkey enrollment, pairing, and approval</li>
+      <li><a href="http://127.0.0.1:6091/vnc.html?autoconnect=1&amp;resize=scale">Open the noVNC desktop</a></li>
+    </ul>
+  </section>
+  <section>
+    <h2>In Chromium inside noVNC</h2>
+    <ul>
+      <li><a href="http://credential-bridge.localhost:8769/">Verified sign-in fixture</a> (port 8769)</li>
+      <li><a href="http://credential-bridge.localhost:8765/">Alternate verified sign-in fixture</a> (port 8765)</li>
+      <li><a href="http://credential-bridge.localhost:8769/protected">Protected page</a> (after signing in on port 8769)</li>
+      <li><a href="http://localhost:8765/">Local passkey smoke test</a></li>
+    </ul>
+    <label for="extension-address">Credential Bridge extension controls</label>
+    <p>Copy the address and paste it into a new Chromium tab inside noVNC.</p>
+    <div class="address">
+      <input id="extension-address" type="text" readonly
+        spellcheck="false" value="chrome-extension://lfnjbbnjnakmipljkljnnmnepeefkgnj/popup.html">
+      <button type="button" id="copy-extension">Copy address</button>
+    </div>
+    <p id="copy-status" role="status"></p>
+  </section>
+  <footer><a href="https://github.com/valentinalexeev/credential-bridge#forward-a-test-passkey-from-the-mac">Setup instructions on GitHub</a></footer>
+</main>
+<script type="module" src="/home.js"></script>
+</html>

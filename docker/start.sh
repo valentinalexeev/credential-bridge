@@ -28,7 +28,7 @@ pids+=("$!")
 chromium --no-sandbox --no-first-run --no-default-browser-check \
   --user-data-dir="$HOME/manual-chromium" \
   --load-extension=/app/chrome-diagnostic \
-  --window-size=1440,900 http://credential-bridge.localhost:8769/ &
+  --window-size=1440,900 http://credential-bridge.localhost:8769/home.html &
 pids+=("$!")
 
 wait -n "${pids[@]}"

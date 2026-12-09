@@ -7,6 +7,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 HOSTNAME = "credential-bridge.localhost:8766"
 ASSETS = {
+    "/": ("fixture/home.html", "text/html"),
+    "/home.html": ("fixture/home.html", "text/html"),
+    "/home.css": ("fixture/home.css", "text/css"),
+    "/home.js": ("fixture/home.js", "text/javascript"),
     "/local-client/": ("local-client/index.html", "text/html"),
     "/chrome-diagnostic/relay.mjs": ("chrome-diagnostic/relay.mjs", "text/javascript"),
     "/local-client/client.js": ("local-client/client.js", "text/javascript"),
@@ -30,7 +34,7 @@ class ApprovalHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(payload)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Security-Policy",
-                         "default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'")
+                         "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'")
         self.end_headers()
         self.wfile.write(payload)
 
