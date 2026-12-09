@@ -32,6 +32,15 @@ Repeat with the other provider and record the Chrome and macOS versions,
 the provider Chrome offered, and the outcome. Delete the test passkey in
 the provider after testing.
 
+The page displays the origin Chrome is using. Open the URL directly in a
+Chrome tab and keep `localhost` in the address bar. The server binds to
+`127.0.0.1`, but Chrome requires a domain name for the WebAuthn RP ID.
+[Chromium permits WebAuthn on HTTP loopback hostnames](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/content/browser/webauth/origins.md),
+including `localhost` and names ending in `.localhost`. If the provider
+rejects the bare hostname, try
+[http://bridge.localhost:8765](http://bridge.localhost:8765) with the same
+server and create a fresh test passkey for that hostname.
+
 The fixture checks whether Chrome can create a credential and obtain an
 assertion through the selected provider. It has no server-side assertion
 verification or remote forwarding. A successful run measures local

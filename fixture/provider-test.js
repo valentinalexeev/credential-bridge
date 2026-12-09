@@ -3,6 +3,19 @@ const getButton = document.querySelector("#get");
 const status = document.querySelector("#status");
 let credentialId;
 
+document.querySelector("#origin").textContent = location.origin;
+const { hostname, protocol } = location;
+const isLoopbackName = hostname === "localhost" || hostname.endsWith(".localhost");
+const isIpAddress = /^\d+\.\d+\.\d+\.\d+$/.test(hostname) || hostname.startsWith("[");
+
+if (!window.isSecureContext || isIpAddress || (protocol !== "https:" && !isLoopbackName)) {
+  status.textContent = "Open http://localhost:8765 or use a DNS hostname served over trusted HTTPS.";
+} else if (!window.PublicKeyCredential) {
+  status.textContent = "WebAuthn is unavailable in this browser context.";
+} else {
+  createButton.disabled = false;
+}
+
 function randomBytes() {
   return crypto.getRandomValues(new Uint8Array(32));
 }
