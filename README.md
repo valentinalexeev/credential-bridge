@@ -45,3 +45,25 @@ The fixture checks whether Chrome can create a credential and obtain an
 assertion through the selected provider. It has no server-side assertion
 verification or remote forwarding. A successful run measures local
 provider support only.
+
+## Chrome proxy diagnostic
+
+Use a disposable remote Chrome profile. While attached, the diagnostic
+rejects WebAuthn creation and assertion requests across that profile.
+
+1. Start the fixture server inside the remote desktop and open
+   `http://localhost:8765` in remote Chrome through noVNC.
+2. In that Chrome profile, enable **Developer mode** at
+   `chrome://extensions` and **Load unpacked** from `chrome-diagnostic/`.
+3. Open the extension's service worker console from the extension card.
+   Click the extension toolbar icon and choose **Attach diagnostic**.
+4. Click **Create test passkey** on the fixture. Expect `NotAllowedError`
+   in the fixture and a `WebAuthn diagnostic` console entry for `create`.
+   Check the origin-presence flags. These flags describe field presence,
+   with no implication about origin authenticity.
+5. Click **Detach diagnostic**, then disable the extension in that
+   profile when finished. The extension records only operation names and
+   metadata flags. This step measures the Chrome API through noVNC,
+   with no relay or local authenticator connected.
+
+Run the diagnostic unit test with `node --test tests/proxy.test.mjs`.
