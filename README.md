@@ -106,3 +106,40 @@ Stop and remove the desktop:
 ```sh
 docker compose down
 ```
+
+## Forward a test passkey from the Mac
+
+This experimental flow uses an explicit copy-and-paste handoff for
+`credential-bridge.localhost`. Run the approval server on your Mac from
+your trusted checkout. It binds to loopback on port 8766. If you have an
+older fixture server on 8766, stop that fixture before starting this
+server.
+
+```sh
+docker compose up --build -d --wait
+python3 local-client/serve.py
+```
+
+1. In **Safari or Chrome on your Mac**, open the
+   [Mac approval page](http://credential-bridge.localhost:8766/local-client/).
+   Click **Create test passkey on this Mac** and choose 1Password.
+2. In the [noVNC desktop](http://127.0.0.1:6091/vnc.html?autoconnect=1&resize=scale),
+   open `http://credential-bridge.localhost:8765` in remote Chromium.
+   Open the extension popup and click **Attach forwarding**.
+3. Click **Request Mac passkey** on the remote fixture. Reopen the
+   extension popup and click **Read pending request**. Copy its JSON
+   to **Request from Chromium** on the Mac approval page. Use noVNC's
+   clipboard panel to move the text between desktops if needed.
+4. Click **Approve with my local passkey**, choose the test passkey, and
+   copy the resulting assertion into **Assertion from Mac** in the remote
+   extension. Click **Return assertion**. The remote fixture should show
+   **Chromium received the assertion from the Mac.**
+5. Click **Detach diagnostic** and delete the disposable passkey from
+   1Password when finished.
+
+The pending request expires after 60 seconds. Repeat from step 3 after
+expiration. Forwarding covers assertions for this test RP only.
+The fixture checks that Chromium receives the assertion. It has no
+application server or account state and does not verify signatures.
+The Chrome proxy event lacks authenticated caller-origin metadata,
+so this flow is restricted to a disposable test profile and test RP.

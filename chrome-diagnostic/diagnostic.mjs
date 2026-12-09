@@ -26,13 +26,14 @@ function rejectRequest(operation, complete, report) {
   };
 }
 
-export function registerDiagnostic(proxy, report) {
+export function registerDiagnostic(proxy, report, routeGet) {
   proxy.onCreateRequest.addListener(
     rejectRequest("create", result => proxy.completeCreateRequest(result), report),
   );
-  proxy.onGetRequest.addListener(
-    rejectRequest("get", result => proxy.completeGetRequest(result), report),
-  );
+  const rejectGet = rejectRequest("get", result => proxy.completeGetRequest(result), report);
+  proxy.onGetRequest.addListener(async request => {
+    if (!routeGet || !await routeGet(request)) await rejectGet(request);
+  });
   proxy.onIsUvpaaRequest.addListener(async ({ requestId }) => {
     try {
       await proxy.completeIsUvpaaRequest({ requestId, isUvpaa: false });

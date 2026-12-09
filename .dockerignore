@@ -5,3 +5,5 @@
 !chrome-diagnostic/**
 !docker/
 !docker/**
+!local-client/
+!local-client/**

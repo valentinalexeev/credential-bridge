@@ -1,5 +1,6 @@
 const createButton = document.querySelector("#create");
 const getButton = document.querySelector("#get");
+const forwardButton = document.querySelector("#forward");
 const status = document.querySelector("#status");
 let credentialId;
 
@@ -14,6 +15,10 @@ if (!window.isSecureContext || isIpAddress || (protocol !== "https:" && !isLoopb
   status.textContent = "WebAuthn is unavailable in this browser context.";
 } else {
   createButton.disabled = false;
+  if (hostname === "credential-bridge.localhost") {
+    forwardButton.hidden = false;
+    forwardButton.disabled = false;
+  }
 }
 
 function randomBytes() {
@@ -23,6 +28,7 @@ function randomBytes() {
 async function run(operation) {
   createButton.disabled = true;
   getButton.disabled = true;
+  forwardButton.disabled = true;
   status.textContent = "Waiting for your browser and the passkey provider…";
   try {
     status.textContent = await operation();
@@ -31,6 +37,7 @@ async function run(operation) {
   } finally {
     createButton.disabled = false;
     getButton.disabled = credentialId === undefined;
+    forwardButton.disabled = forwardButton.hidden;
   }
 }
 
@@ -67,4 +74,15 @@ getButton.addEventListener("click", () => run(async () => {
     },
   });
   return "The browser returned an assertion for the test passkey.";
+}));
+
+forwardButton.addEventListener("click", () => run(async () => {
+  status.textContent = "Copy the pending request from the remote extension to the Mac.";
+  await navigator.credentials.get({ publicKey: {
+    rpId: hostname,
+    challenge: randomBytes(),
+    userVerification: "required",
+    timeout: 60_000,
+  } });
+  return "Chromium received the assertion from the Mac.";
 }));

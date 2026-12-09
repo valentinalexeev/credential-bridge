@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Credential Bridge Mac approval</title>
+<h1>Mac passkey approval</h1>
+<p>Use a disposable passkey for credential-bridge.localhost.</p>
+<p><button id="enroll" disabled>Create test passkey on this Mac</button></p>
+<label>Request from Chromium <textarea id="ticket" rows="4" cols="60"></textarea></label>
+<p><button id="sign" disabled>Approve with my local passkey</button></p>
+<label>Assertion to copy <textarea id="result" rows="5" cols="60" readonly></textarea></label>
+<p id="status" role="status"></p>
+<script type="module" src="./client.js"></script>
+</html>

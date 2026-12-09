@@ -10,6 +10,7 @@ WORKDIR /app
 COPY fixture fixture
 COPY chrome-diagnostic chrome-diagnostic
 COPY docker docker
+COPY local-client local-client
 
 ENV DISPLAY=:99 PYTHONDONTWRITEBYTECODE=1
 USER tester

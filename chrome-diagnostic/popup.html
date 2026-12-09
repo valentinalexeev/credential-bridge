@@ -2,8 +2,15 @@
 <html lang="en">
 <meta charset="utf-8">
 <title>Credential Bridge Diagnostic</title>
+<body style="min-width: 315px">
 <button id="attach">Attach diagnostic</button>
+<button id="forward">Attach forwarding</button>
 <button id="detach">Detach diagnostic</button>
+<p><button id="read">Read pending request</button></p>
+<label>Request to copy <textarea id="request" rows="3" readonly></textarea></label>
+<label>Assertion from Mac <textarea id="assertion" rows="3"></textarea></label>
+<button id="complete">Return assertion</button>
 <p role="status"></p>
 <script type="module" src="popup.js"></script>
+</body>
 </html>

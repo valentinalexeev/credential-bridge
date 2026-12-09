@@ -1,12 +1,14 @@
 import base64
 import hashlib
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 from selenium import webdriver
 from selenium.webdriver.common.by import By
+from selenium.webdriver.support import expected_conditions as conditions
 from selenium.webdriver.support.ui import WebDriverWait
 
 
@@ -24,6 +26,10 @@ def extension_id():
 
 class BrowserTest(unittest.TestCase):
     def setUp(self):
+        self.browser = self.open_browser(load_extension=True)
+        self.wait = WebDriverWait(self.browser, 10)
+
+    def open_browser(self, *, load_extension):
         profile = self.enterContext(tempfile.TemporaryDirectory(prefix="bridge-e2e-"))
         options = webdriver.ChromeOptions()
         options.binary_location = "/usr/bin/chromium"
@@ -31,13 +37,16 @@ class BrowserTest(unittest.TestCase):
             "--no-sandbox",
             "--no-first-run",
             f"--user-data-dir={profile}",
-            f"--load-extension={EXTENSION}",
         ):
             options.add_argument(argument)
-        self.browser = webdriver.Chrome(options=options)
-        self.addCleanup(self.browser.quit)
-        self.browser.set_script_timeout(10)
-        self.wait = WebDriverWait(self.browser, 10)
+        if load_extension:
+            options.add_argument(f"--load-extension={EXTENSION}")
+        else:
+            options.add_argument("--headless")
+        browser = webdriver.Chrome(options=options)
+        self.addCleanup(browser.quit)
+        browser.set_script_timeout(10)
+        return browser
 
     def test_novnc_websocket_reaches_vnc_server(self):
         self.browser.get("http://localhost:6080/vnc.html")
@@ -61,8 +70,54 @@ class BrowserTest(unittest.TestCase):
 
         self.set_proxy("detach")
         self.browser.get(FIXTURE)
-        self.browser.execute_cdp_cmd("WebAuthn.enable", {})
-        self.browser.execute_cdp_cmd("WebAuthn.addVirtualAuthenticator", {"options": {
+        self.add_virtual_authenticator(self.browser)
+        self.browser.find_element(By.ID, "create").click()
+        self.wait_for_text(STATUS, "Created bridge-test-")
+        self.browser.find_element(By.ID, "get").click()
+        self.wait_for_text(STATUS, "The browser returned an assertion")
+
+    def test_assertion_handoff_between_two_browser_profiles(self):
+        server = self.enterContext(subprocess.Popen(
+            ["python3", "/app/local-client/serve.py"],
+            stdout=subprocess.PIPE, text=True,
+        ))
+        self.addCleanup(server.terminate)
+        self.assertIn("Mac approval page:", server.stdout.readline())
+
+        local = self.open_browser(load_extension=False)
+        local.get("http://credential-bridge.localhost:8766/local-client/")
+        self.add_virtual_authenticator(local)
+        local.find_element(By.ID, "enroll").click()
+        local_wait = WebDriverWait(local, 10)
+        local_wait.until(conditions.text_to_be_present_in_element(STATUS, "Created "))
+
+        self.open_popup()
+        self.browser.find_element(By.ID, "forward").click()
+        self.wait_for_text((By.CSS_SELECTOR, "[role=status]"), "Forwarding attached")
+        self.browser.get("http://credential-bridge.localhost:8765/")
+        self.browser.find_element(By.ID, "forward").click()
+        self.wait_for_text(STATUS, "Copy the pending request")
+
+        self.browser.switch_to.new_window("tab")
+        self.open_popup()
+        self.browser.find_element(By.ID, "read").click()
+        self.wait_for_text((By.CSS_SELECTOR, "[role=status]"), "Copy the request")
+        request = self.browser.find_element(By.ID, "request").get_property("value")
+        local.find_element(By.ID, "ticket").send_keys(request)
+        local.find_element(By.ID, "sign").click()
+        local_wait.until(conditions.text_to_be_present_in_element(STATUS, "Copy the signed assertion"))
+        assertion = local.find_element(By.ID, "result").get_property("value")
+        self.browser.find_element(By.ID, "assertion").send_keys(assertion)
+        self.browser.find_element(By.ID, "complete").click()
+        self.wait_for_text((By.CSS_SELECTOR, "[role=status]"), "Assertion returned")
+        self.browser.close()
+        self.browser.switch_to.window(self.browser.window_handles[0])
+        self.wait_for_text(STATUS, "Chromium received the assertion from the Mac.")
+
+    @staticmethod
+    def add_virtual_authenticator(browser):
+        browser.execute_cdp_cmd("WebAuthn.enable", {})
+        browser.execute_cdp_cmd("WebAuthn.addVirtualAuthenticator", {"options": {
             "protocol": "ctap2",
             "transport": "internal",
             "hasResidentKey": True,
@@ -70,13 +125,12 @@ class BrowserTest(unittest.TestCase):
             "isUserVerified": True,
             "automaticPresenceSimulation": True,
         }})
-        self.browser.find_element(By.ID, "create").click()
-        self.wait_for_text(STATUS, "Created bridge-test-")
-        self.browser.find_element(By.ID, "get").click()
-        self.wait_for_text(STATUS, "The browser returned an assertion")
+
+    def open_popup(self):
+        self.browser.get(f"chrome-extension://{extension_id()}/popup.html")
 
     def set_proxy(self, action):
-        self.browser.get(f"chrome-extension://{extension_id()}/popup.html")
+        self.open_popup()
         self.browser.find_element(By.ID, action).click()
         self.wait_for_text((By.CSS_SELECTOR, "[role=status]"), f"Diagnostic {action}ed.")
 
