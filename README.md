@@ -200,3 +200,33 @@ The Chrome proxy event itself carries no authenticated caller origin.
 The cooperative page flow therefore remains limited to the two test
 origins. Treat the extension, browser and Docker host as part of the test
 environment's trust boundary.
+
+## Native macOS passkey access probe
+
+```sh
+osascript -l JavaScript native-mac/check-passkey-access.js
+```
+
+The probe queries the authorization state for the script host. It does
+not request authorization or read credential metadata. A result of
+`not determined` does not establish eligibility for the managed
+entitlement or support for a specific passkey provider.
+
+Apple reserves this capability for apps that can act as a user's web browser.
+An organization's Apple Developer Account Holder must apply for the managed
+capability. Apple requires the app to handle HTTP and HTTPS, let users enter
+or select destinations, and render the requested web pages. A standalone
+companion that only prompts for a passkey does not meet those documented
+browser requirements. See [Apple's browser passkey entitlement
+requirements](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.web-browser.public-key-credential).
+
+The probe is a preflight check. It does not implement a native passkey
+ceremony or verify provider compatibility. The existing paired browser
+test remains available for the controlled relying party.
+
+The native client can use the existing design with a separate,
+session-bound credential channel alongside noVNC. A deployment that
+allows one HTTPS port can route separate WebSocket paths for VNC and the
+credential channel through a reverse proxy. If only the existing VNC
+WebSocket can traverse the deployment, sharing that connection would
+require explicit protocol support and changes in both endpoints.
