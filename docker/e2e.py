@@ -78,7 +78,7 @@ class BrowserTest(unittest.TestCase):
         self.browser.find_element(By.ID, "get").click()
         self.wait_for_text(STATUS, "The browser returned an assertion")
 
-    def test_paired_assertion_handoff_between_two_browser_profiles(self):
+    def test_paired_verified_sign_in_between_two_browser_profiles(self):
         server = self.enterContext(subprocess.Popen(
             ["python3", "/app/local-client/serve.py"],
             stdout=subprocess.PIPE, text=True,
@@ -89,15 +89,25 @@ class BrowserTest(unittest.TestCase):
         local = self.open_browser(load_extension=False)
         local.get("http://credential-bridge.localhost:8766/local-client/")
         self.add_virtual_authenticator(local)
-        local.find_element(By.ID, "enroll").click()
+        local.find_element(By.ID, "register").click()
         local_wait = WebDriverWait(local, 10)
-        local_wait.until(conditions.text_to_be_present_in_element(STATUS, "Created "))
+        local_wait.until(conditions.text_to_be_present_in_element(STATUS, "Registered "))
 
         local.find_element(By.ID, "pair").click()
         code = local_wait.until(lambda browser: browser.find_element(By.ID, "code").get_property("value"))
         self.assertRegex(code, r"^[0-9a-f]{16}$")
 
         self.browser.get("http://credential-bridge.localhost:8765/")
+        self.browser.get("http://credential-bridge.localhost:8765/protected")
+        self.assertIn("Sign in with a verified passkey first.", self.browser.find_element(By.TAG_NAME, "body").text)
+        self.browser.get("http://credential-bridge.localhost:8765/")
+        self.browser.execute_script("""
+            const fetchRequest = window.fetch.bind(window);
+            window.fetch = (url, options) => {
+              if (url === "/rp/login/finish") window.testAssertion = options.body;
+              return fetchRequest(url, options);
+            };
+        """)
         fixture_tab = self.browser.current_window_handle
         self.browser.switch_to.new_window("tab")
         self.open_popup()
@@ -106,7 +116,7 @@ class BrowserTest(unittest.TestCase):
         self.browser.find_element(By.ID, "pair").click()
         self.wait_for_text((By.CSS_SELECTOR, "[role=status]"), "Paired forwarding attached")
         self.browser.switch_to.window(fixture_tab)
-        self.browser.find_element(By.ID, "forward").click()
+        self.browser.find_element(By.ID, "login").click()
 
         approve = local_wait.until(conditions.element_to_be_clickable((By.ID, "relay-approve")))
         approve.click()
@@ -116,7 +126,18 @@ class BrowserTest(unittest.TestCase):
         self.wait_for_text((By.CSS_SELECTOR, "[role=status]"), "Assertion returned")
         self.browser.close()
         self.browser.switch_to.window(self.browser.window_handles[0])
-        self.wait_for_text(STATUS, "Chromium received the assertion from the Mac.")
+        self.wait_for_text(STATUS, "Verified sign-in as bridge-verified-")
+        replay = self.browser.execute_async_script("""
+            const done = arguments[0];
+            fetch("/rp/login/finish", {
+              method: "POST",
+              headers: {"Content-Type": "application/json"},
+              body: window.testAssertion,
+            }).then(async response => done([response.status, (await response.json()).error]));
+        """)
+        self.assertEqual(replay, [400, "The challenge is expired, already used, or invalid."])
+        self.browser.find_element(By.ID, "protected").click()
+        self.assertIn("Signed in as bridge-verified-", self.browser.find_element(By.TAG_NAME, "body").text)
 
     @staticmethod
     def add_virtual_authenticator(browser):

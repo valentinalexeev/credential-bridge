@@ -6,6 +6,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 10001 tester
 
+COPY docker/requirements.txt /tmp/bridge-requirements.txt
+RUN apt-get update && apt-get install -y --no-install-recommends python3-venv \
+    && rm -rf /var/lib/apt/lists/* \
+    && python3 -m venv --system-site-packages /opt/bridge \
+    && /opt/bridge/bin/pip install --no-cache-dir -r /tmp/bridge-requirements.txt \
+    && rm /tmp/bridge-requirements.txt
+
 WORKDIR /app
 COPY fixture fixture
 COPY chrome-diagnostic chrome-diagnostic

@@ -1,6 +1,8 @@
 const createButton = document.querySelector("#create");
 const getButton = document.querySelector("#get");
 const forwardButton = document.querySelector("#forward");
+const loginButton = document.querySelector("#login");
+const protectedLink = document.querySelector("#protected");
 const status = document.querySelector("#status");
 let credentialId;
 
@@ -18,6 +20,8 @@ if (!window.isSecureContext || isIpAddress || (protocol !== "https:" && !isLoopb
   if (hostname === "credential-bridge.localhost") {
     forwardButton.hidden = false;
     forwardButton.disabled = false;
+    loginButton.hidden = false;
+    loginButton.disabled = false;
   }
 }
 
@@ -29,6 +33,7 @@ async function run(operation) {
   createButton.disabled = true;
   getButton.disabled = true;
   forwardButton.disabled = true;
+  loginButton.disabled = true;
   status.textContent = "Waiting for your browser and the passkey provider…";
   try {
     status.textContent = await operation();
@@ -38,6 +43,7 @@ async function run(operation) {
     createButton.disabled = false;
     getButton.disabled = credentialId === undefined;
     forwardButton.disabled = forwardButton.hidden;
+    loginButton.disabled = loginButton.hidden;
   }
 }
 
@@ -85,4 +91,27 @@ forwardButton.addEventListener("click", () => run(async () => {
     timeout: 300_000,
   } });
   return "Chromium received the assertion from the Mac.";
+}));
+
+async function loginRequest(path, body) {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error ?? `Sign-in failed (HTTP ${response.status}).`);
+  return result;
+}
+
+loginButton.addEventListener("click", () => run(async () => {
+  const { options, attempt } = await loginRequest("/rp/login/begin", {});
+  const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(options);
+  status.textContent = "Approve the pending request on your Mac.";
+  const credential = await navigator.credentials.get({ publicKey });
+  const { account } = await loginRequest("/rp/login/finish", {
+    attempt, credential: credential.toJSON(),
+  });
+  protectedLink.hidden = false;
+  return `Verified sign-in as ${account}.`;
 }));

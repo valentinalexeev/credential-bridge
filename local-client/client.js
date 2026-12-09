@@ -11,6 +11,7 @@ let pending;
 let approving = false;
 let pollVersion = 0;
 
+const register = document.querySelector("#register");
 const enroll = document.querySelector("#enroll");
 const sign = document.querySelector("#sign");
 const result = document.querySelector("#result");
@@ -21,14 +22,14 @@ function randomBytes() {
 }
 
 async function run(operation) {
-  enroll.disabled = sign.disabled = true;
+  register.disabled = enroll.disabled = sign.disabled = true;
   result.value = "";
   try {
     status.textContent = await operation();
   } catch (error) {
     status.textContent = error.message;
   } finally {
-    enroll.disabled = sign.disabled = false;
+    register.disabled = enroll.disabled = sign.disabled = false;
   }
 }
 
@@ -37,7 +38,7 @@ if (location.origin !== LOCAL_ORIGIN) {
 } else if (!window.PublicKeyCredential?.parseRequestOptionsFromJSON) {
   status.textContent = "This browser does not support WebAuthn request JSON decoding.";
 } else {
-  enroll.disabled = sign.disabled = pair.disabled = false;
+  register.disabled = enroll.disabled = sign.disabled = pair.disabled = false;
 }
 
 enroll.addEventListener("click", () => run(async () => {
@@ -132,3 +133,25 @@ relayApprove.addEventListener("click", async () => {
     approving = false;
   }
 });
+
+async function registrationRequest(path, body) {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error ?? `Registration failed (HTTP ${response.status}).`);
+  return result;
+}
+
+register.addEventListener("click", () => run(async () => {
+  const { options, attempt } = await registrationRequest("/rp/register/begin", {});
+  const publicKey = PublicKeyCredential.parseCreationOptionsFromJSON(options);
+  const credential = await navigator.credentials.create({ publicKey });
+  const { account } = await registrationRequest("/rp/register/finish", {
+    attempt,
+    credential: credential.toJSON(),
+  });
+  return `Registered ${account}. Choose this passkey during verified sign-in.`;
+}));

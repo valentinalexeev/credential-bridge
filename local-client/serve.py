@@ -34,7 +34,12 @@ class ApprovalHandler(BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
     def do_POST(self):
-        endpoints = {"/api/pair": "/pair", "/api/assertion": "/assertion"}
+        endpoints = {
+            "/api/pair": "/pair",
+            "/api/assertion": "/assertion",
+            "/rp/register/begin": "/rp/register/begin",
+            "/rp/register/finish": "/rp/register/finish",
+        }
         endpoint = endpoints.get(self.path)
         if endpoint is None:
             return self.send_error(404)
@@ -46,25 +51,30 @@ class ApprovalHandler(BaseHTTPRequestHandler):
         if self.headers.get("Host") != HOSTNAME:
             return self.send_error(404)
         auth = self.headers.get("Authorization")
-        if not auth:
+        registration = endpoint.startswith("/rp/register/")
+        if not registration and not auth:
             return self.send_error(401)
+        headers = {"Content-Type": "application/json"}
+        if registration:
+            headers["Origin"] = f"http://{HOSTNAME}"
+        else:
+            headers["Authorization"] = auth
         body = None
         if self.command == "POST":
             try:
                 size = int(self.headers.get("Content-Length", 0))
             except ValueError:
                 return self.send_error(400)
-            if not 0 < size <= 16_384:
+            if not 0 < size <= 32_768:
                 return self.send_error(413)
             body = self.rfile.read(size)
 
         connection = HTTPConnection("127.0.0.1", 8767, timeout=5)
         try:
-            connection.request(self.command, endpoint, body=body,
-                               headers={"Authorization": auth, "Content-Type": "application/json"})
+            connection.request(self.command, endpoint, body=body, headers=headers)
             response = connection.getresponse()
-            payload = response.read(16_385)
-            if len(payload) > 16_384:
+            payload = response.read(32_769)
+            if len(payload) > 32_768:
                 return self.send_error(502)
         except (OSError, HTTPException):
             return self.send_error(502, "Could not reach the Credential Bridge Compose relay")

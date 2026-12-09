@@ -93,7 +93,7 @@ WebSocket endpoint. It then uses a separate Chromium profile to verify
 that the attached extension rejects passkey creation. After detaching
 the extension, it verifies creation and assertion with Chromium's virtual
 authenticator. It also exercises paired forwarding between two browser
-profiles. Live Apple Passwords and 1Password integration require separate tests.
+profiles and verifies protected access and replay rejection. Live provider tests use the Mac page.
 
 The desktop port is bound to host loopback. Use `NOVNC_PORT=16080` with
 the Compose command if port 6091 is already in use, and open noVNC on the
@@ -146,9 +146,8 @@ restart it to load the relay endpoints.
 A pending request expires after five minutes. The relay holds requests
 and assertions in memory, consumes each returned assertion once, and
 never receives the private key. The pairing code is a relay bearer
-token for this test session. The fixture confirms Chromium receives the
-assertion. It has no application server or account state and does not
-verify signatures. The Chrome proxy event lacks authenticated
+token for this test session. **Request Mac passkey** is the raw forwarding check. **Sign in to
+verified test account** runs the server-side verification described below. The Chrome proxy event lacks authenticated
 caller-origin metadata, so use a disposable profile and test RP.
 
 For an explicit clipboard handoff, select **Attach forwarding** in the
@@ -156,3 +155,27 @@ extension instead. Click **Read pending request** and paste its JSON into
 the Mac page's **Manual handoff** section. Use **Approve with my local
 passkey**, then paste the resulting assertion into the extension and
 click **Return assertion**.
+
+## Verified test-account sign-in
+
+1. On the [Mac approval page](http://credential-bridge.localhost:8766/local-client/),
+   click **Register verified test account** and choose a passkey provider.
+   Note the displayed `bridge-verified-…` account name. A passkey created
+   by the older raw fixture must be registered again through this button.
+2. Pair the remote extension as above. In the remote Chromium fixture,
+   choose **Sign in to verified test account**.
+3. Click **Approve paired request** on the Mac and choose the newly
+   registered passkey. Chromium should report **Verified sign-in as…**.
+   Click **Open protected page** to confirm the server accepted its session.
+4. To test Apple Passwords, repeat enrollment with that provider and
+   choose that account during approval. Run the same steps with 1Password
+   for a provider comparison.
+
+The relying party uses py_webauthn to verify the signature, exact Mac
+approval origin, RP ID, challenge, and user verification. Each challenge
+expires after five minutes and can be consumed once. Sessions expire
+after fifteen minutes. Test accounts and sessions live only in container
+memory, so recreating the desktop requires fresh enrollment.
+
+Run the expiry and single-use challenge tests with
+`docker compose exec -T desktop /opt/bridge/bin/python docker/rp_test.py`.
