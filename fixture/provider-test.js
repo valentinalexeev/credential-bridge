@@ -23,7 +23,7 @@ function randomBytes() {
 async function run(operation) {
   createButton.disabled = true;
   getButton.disabled = true;
-  status.textContent = "Waiting for Chrome and the passkey provider…";
+  status.textContent = "Waiting for your browser and the passkey provider…";
   try {
     status.textContent = await operation();
   } catch (error) {
@@ -66,5 +66,5 @@ getButton.addEventListener("click", () => run(async () => {
       timeout: 60_000,
     },
   });
-  return "Chrome returned an assertion for the test passkey.";
+  return "The browser returned an assertion for the test passkey.";
 }));
