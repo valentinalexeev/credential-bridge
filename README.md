@@ -118,7 +118,8 @@ python3 local-client/serve.py
 ```
 
 The Mac page listens on loopback port 8766. The Compose relay is bound
-to host loopback port 8767. If an older approval server is running,
+to host loopback port 8767. The separate relying-party service is on
+loopback port 8768. If an older approval server is running,
 restart it to load the relay endpoints.
 
 1. In Safari or Chrome on your Mac, open the
@@ -136,10 +137,11 @@ restart it to load the relay endpoints.
 3. Enter the pairing code in **Mac pairing code**, then click
    **Attach paired forwarding**. Keep the extension tab open so it can
    deliver the assertion. In a second remote Chromium tab, open
-   `http://credential-bridge.localhost:8765` and click **Request Mac passkey**.
-4. Click **Approve paired request** on the Mac and confirm in 1Password.
-   The relay returns the assertion automatically. The remote fixture
-   should show **Chromium received the assertion from the Mac.**
+   `http://credential-bridge.localhost:8769/` and click **Sign in to verified
+   test account** after registering a test account on the Mac.
+4. On the Mac, check that the approval shows the intended origin and click
+   **Approve paired request**. Confirm in 1Password. The remote fixture
+   should show **Verified sign-in as…**.
 5. Click **Detach diagnostic** and delete the disposable passkey from
    1Password when finished.
 
@@ -151,7 +153,7 @@ verified test account** runs the server-side verification described below. The C
 caller-origin metadata, so use a disposable profile and test RP.
 
 For an explicit clipboard handoff, select **Attach forwarding** in the
-extension instead. Click **Read pending request** and paste its JSON into
+extension instead and use **Request Mac passkey**. Click **Read pending request** and paste its JSON into
 the Mac page's **Manual handoff** section. Use **Approve with my local
 passkey**, then paste the resulting assertion into the extension and
 click **Return assertion**.
@@ -174,8 +176,25 @@ click **Return assertion**.
 The relying party uses py_webauthn to verify the signature, exact Mac
 approval origin, RP ID, challenge, and user verification. Each challenge
 expires after five minutes and can be consumed once. Sessions expire
-after fifteen minutes. Test accounts and sessions live only in container
-memory, so recreating the desktop requires fresh enrollment.
+after fifteen minutes. Test accounts and sessions live only in the relying-party container's
+memory, so recreating that service requires fresh enrollment.
 
-Run the expiry and single-use challenge tests with
-`docker compose exec -T desktop /opt/bridge/bin/python docker/rp_test.py`.
+Run the origin, pairing, expiry, and single-use challenge tests with
+`docker compose exec -T authority /opt/bridge/bin/python docker/rp_test.py`.
+
+### What the Mac verifies before approval
+
+The two test origins are `http://credential-bridge.localhost:8765` and
+`http://credential-bridge.localhost:8769`. They share one test RP ID.
+The cooperative page asks the remote extension to bind a server-issued
+challenge and attempt ID. The extension uses Chromium's external-message
+sender origin and checks that the sender is the top-level test page.
+The relying party accepts the binding only for the origin that requested
+the challenge. The Mac checks the challenge, origin and pairing with the
+authority service directly before enabling approval. Relay data alone
+cannot enable the approval button.
+
+The Chrome proxy event itself carries no authenticated caller origin.
+The cooperative page flow therefore remains limited to the two test
+origins. Treat the extension, browser and Docker host as part of the test
+environment's trust boundary.

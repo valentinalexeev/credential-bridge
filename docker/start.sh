@@ -21,7 +21,9 @@ x11vnc -display "$DISPLAY" -auth "$XAUTHORITY" -localhost -nopw -forever -shared
 pids+=("$!")
 websockify --web /usr/share/novnc 0.0.0.0:6080 127.0.0.1:5900 &
 pids+=("$!")
-/opt/bridge/bin/python /app/docker/rp.py &
+python3 /app/docker/relay.py &
+pids+=("$!")
+python3 /app/docker/fixture_server.py &
 pids+=("$!")
 chromium --no-sandbox --no-first-run --no-default-browser-check \
   --user-data-dir="$HOME/manual-chromium" \

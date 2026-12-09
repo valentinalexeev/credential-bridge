@@ -1,8 +1,10 @@
 import { registerDiagnostic } from "./diagnostic.mjs";
 import { checkAssertion, readTicket } from "./forwarding.mjs";
 
-import { pairingCode, relayRequest } from "./relay.mjs";
+import { pairingKeys, relayRequest } from "./relay.mjs";
 
+const SITE_ORIGINS = new Set(["http://credential-bridge.localhost:8765",
+  "http://credential-bridge.localhost:8769"]);
 const RELAY = "http://127.0.0.1:8767";
 const proxy = chrome.webAuthenticationProxy;
 const store = chrome.storage.session;
@@ -48,6 +50,12 @@ registerDiagnostic(proxy, report => console.info("WebAuthn diagnostic", report),
     } catch {
       return false;
     }
+    if (code) {
+      const { intent } = await store.get("intent");
+      if (!intent || Date.now() >= intent.expiresAt || intent.challenge !== ticket.challenge) return false;
+      await store.remove("intent");
+      ticket = { ...ticket, attempt: intent.attempt, siteOrigin: intent.siteOrigin };
+    }
     const pending = { requestId: request.requestId, ticket, expiresAt: Date.now() + MAX_AGE_MS };
     if (code) pending.code = code;
     await store.set({ pending });
@@ -72,12 +80,15 @@ proxy.onRequestCanceled.addListener(requestId => {
 
 async function handle({ action, assertion, code: suppliedCode }) {
   if (["attach", "forward", "pair", "detach"].includes(action)) {
-    const code = action === "pair" ? pairingCode(suppliedCode) : null;
+    const keys = action === "pair" ? await pairingKeys(suppliedCode) : null;
+    const code = keys?.relayCode ?? null;
     if (code) await relayRequest(RELAY, "/connect", code, "POST", {});
     await proxy[action === "detach" ? "detach" : "attach"]();
     const pending = await pendingRequest();
     if (pending) await clearRequest(pending);
-    await store.set({ forwarding: action === "forward" || action === "pair", code });
+    await store.remove("intent");
+    await store.set({ forwarding: action === "forward" || action === "pair",
+      code, binding: keys?.binding ?? null });
     return {};
   }
 
@@ -108,5 +119,36 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     result => respond({ ...result, ok: true }),
     error => respond({ ok: false, error: error.message }),
   );
+  return true;
+});
+
+chrome.runtime.onMessageExternal.addListener((message, sender, respond) => {
+  if (message?.action !== "bind" || !SITE_ORIGINS.has(sender.origin) ||
+      sender.frameId !== 0 || sender.url !== `${sender.origin}/`) {
+    respond({ ok: false, error: "The request did not come from an approved test page." });
+    return;
+  }
+  serial(async () => {
+    const { code, binding } = await store.get(["code", "binding"]);
+    if (!code || !binding) throw new Error("Attach paired forwarding before signing in.");
+    const { challenge } = readTicket({ rpId: "credential-bridge.localhost", challenge: message.challenge });
+    if (typeof message.attempt !== "string" || message.attempt.length > 64) {
+      throw new Error("Missing relying-party attempt.");
+    }
+    const intent = { attempt: message.attempt, challenge, siteOrigin: sender.origin };
+    const response = await fetch("http://authority:8768/rp/login/bind", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...intent, binding }),
+      signal: AbortSignal.timeout(6_000),
+      redirect: "error",
+    });
+    if (!response.ok) {
+      const { error } = await response.json();
+      throw new Error(error || "The relying party refused to bind this request.");
+    }
+    await store.set({ intent: { ...intent, expiresAt: Date.now() + 15_000 } });
+    return { ok: true };
+  }).then(respond, error => respond({ ok: false, error: error.message }));
   return true;
 });

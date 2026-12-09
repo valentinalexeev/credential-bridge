@@ -106,6 +106,13 @@ async function loginRequest(path, body) {
 
 loginButton.addEventListener("click", () => run(async () => {
   const { options, attempt } = await loginRequest("/rp/login/begin", {});
+  if (!globalThis.chrome?.runtime?.sendMessage) {
+    throw new Error("Load the Credential Bridge extension in this Chromium profile.");
+  }
+  const reply = await chrome.runtime.sendMessage("lfnjbbnjnakmipljkljnnmnepeefkgnj", {
+    action: "bind", attempt, challenge: options.challenge,
+  });
+  if (!reply?.ok) throw new Error(reply?.error ?? "Origin binding failed.");
   const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(options);
   status.textContent = "Approve the pending request on your Mac.";
   const credential = await navigator.credentials.get({ publicKey });

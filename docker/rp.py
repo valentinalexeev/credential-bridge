@@ -1,8 +1,10 @@
 import json
+import re
+from base64 import urlsafe_b64encode
 from http.cookies import CookieError, SimpleCookie
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from secrets import token_bytes, token_urlsafe
-from threading import Lock, Thread
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from secrets import compare_digest, token_bytes, token_urlsafe
+from threading import Lock
 from time import monotonic
 
 from webauthn import (
@@ -20,12 +22,12 @@ from webauthn.helpers.structs import (
     UserVerificationRequirement,
 )
 
-from relay import Handler as RelayHandler
 
 
 RP_ID = "credential-bridge.localhost"
 MAC_ORIGIN = f"http://{RP_ID}:8766"
-REMOTE_ORIGIN = f"http://{RP_ID}:8765"
+REMOTE_ORIGINS = {f"http://{RP_ID}:{port}" for port in (8765, 8769)}
+BINDING = re.compile(r"[0-9a-f]{64}")
 CHALLENGE_SECONDS = 300
 SESSION_SECONDS = 900
 REQUIRED = UserVerificationRequirement.REQUIRED
@@ -59,7 +61,7 @@ class RelyingParty:
         self.sessions = ExpiringStore()
         self.credentials = {}
 
-    def begin(self, ceremony):
+    def begin(self, ceremony, origin):
         with self.lock:
             if ceremony == "register":
                 account = f"bridge-verified-{token_urlsafe(9)}"
@@ -80,16 +82,44 @@ class RelyingParty:
                 options = generate_authentication_options(
                     rp_id=RP_ID, challenge=token_bytes(32), user_verification=REQUIRED, timeout=300_000
                 )
-            attempt = self.challenges.issue((ceremony, options.challenge, account), CHALLENGE_SECONDS)
+            attempt = self.challenges.issue({
+                "ceremony": ceremony, "challenge": options.challenge, "account": account,
+                "origin": origin, "binding": None,
+            }, CHALLENGE_SECONDS)
             return {"attempt": attempt, "options": json.loads(options_to_json(options))}
 
-    def finish(self, ceremony, attempt, credential):
+    def check_binding(self, body, *, claim=False):
+        attempt = body.get("attempt")
+        encoded = body.get("challenge")
+        origin = body.get("siteOrigin")
+        binding = body.get("binding")
+        if (not isinstance(attempt, str) or not isinstance(encoded, str)
+                or not isinstance(origin, str) or origin not in REMOTE_ORIGINS
+                or not isinstance(binding, str) or not BINDING.fullmatch(binding)):
+            raise ValueError("Invalid origin or pairing binding.")
         with self.lock:
-            state = self.challenges.get(attempt, consume=True)
-            if state is None or state[0] != ceremony:
+            state = self.challenges.get(attempt)
+            if state is None or state["ceremony"] != "login" or state["origin"] != origin:
+                raise ValueError("No active challenge for this origin.")
+            expected = urlsafe_b64encode(state["challenge"]).decode().rstrip("=")
+            if not compare_digest(expected, encoded):
+                raise ValueError("The challenge does not match the relying party's request.")
+            if claim and state["binding"] is None:
+                state["binding"] = binding
+            if state["binding"] is None or not compare_digest(state["binding"], binding):
+                raise ValueError("The request belongs to a different pairing session.")
+            return {"siteOrigin": state["origin"]}
+
+    def finish(self, ceremony, attempt, credential, origin):
+        with self.lock:
+            state = self.challenges.get(attempt)
+            if state is None or state["ceremony"] != ceremony or state["origin"] != origin:
                 raise ValueError("The challenge is expired, already used, or invalid.")
-            _, challenge, account = state
-            common = dict(credential=credential, expected_challenge=challenge,
+            if ceremony == "login" and state["binding"] is None:
+                raise ValueError("The sign-in request was not paired.")
+            self.challenges.get(attempt, consume=True)
+            account = state["account"]
+            common = dict(credential=credential, expected_challenge=state["challenge"],
                           expected_origin=MAC_ORIGIN, expected_rp_id=RP_ID,
                           require_user_verification=True)
             if ceremony == "register":
@@ -134,7 +164,7 @@ def respond(handler, status, payload, *, cookie=None, mime="application/json"):
     handler.wfile.write(data)
 
 
-def ceremony_post(handler, ceremony):
+def ceremony_post(handler, ceremony, origin):
     try:
         size = int(handler.headers.get("Content-Length", 0))
         if not 0 < size <= 32_768:
@@ -142,12 +172,16 @@ def ceremony_post(handler, ceremony):
         body = json.loads(handler.rfile.read(size))
         if not isinstance(body, dict):
             raise ValueError("Invalid request.")
+        if handler.path == "/rp/login/bind":
+            return respond(handler, 200, rp.check_binding(body, claim=True))
+        if handler.path == "/rp/login/check":
+            return respond(handler, 200, rp.check_binding(body))
         if handler.path.endswith("/begin"):
-            return respond(handler, 200, rp.begin(ceremony))
+            return respond(handler, 200, rp.begin(ceremony, origin))
         attempt, credential = body.get("attempt"), body.get("credential")
         if not isinstance(attempt, str) or not isinstance(credential, dict):
             raise ValueError("Missing ceremony response.")
-        result, session = rp.finish(ceremony, attempt, credential)
+        result, session = rp.finish(ceremony, attempt, credential, origin)
         return respond(handler, 200, result, cookie=session)
     except WebAuthnException:
         return respond(handler, 400, {"error": "WebAuthn verification failed."})
@@ -156,30 +190,28 @@ def ceremony_post(handler, ceremony):
         return respond(handler, 400, {"error": message})
 
 
-class ApprovalRelay(RelayHandler):
+class AuthorityHandler(BaseHTTPRequestHandler):
     def do_POST(self):
-        if self.path in ("/rp/register/begin", "/rp/register/finish"):
-            if (self.headers.get("Host") != "127.0.0.1:8767"
-                    or self.headers.get("Origin") != MAC_ORIGIN):
+        origin = self.headers.get("Origin")
+        if self.path in ("/rp/register/begin", "/rp/register/finish", "/rp/login/check"):
+            if origin != MAC_ORIGIN:
                 return respond(self, 403, {"error": "Open the trusted Mac approval page."})
-            return ceremony_post(self, "register")
-        return super().do_POST()
-
-
-class FixtureHandler(SimpleHTTPRequestHandler):
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, directory="/app/fixture", **kwargs)
-
-    def do_POST(self):
-        if self.path not in ("/rp/login/begin", "/rp/login/finish"):
-            return respond(self, 404, {"error": "Unknown endpoint."})
-        if self.headers.get("Origin") != REMOTE_ORIGIN:
-            return respond(self, 403, {"error": "Open the remote test domain first."})
-        return ceremony_post(self, "login")
+            return ceremony_post(self, "register", origin)
+        if self.path == "/rp/login/bind":
+            if origin != "chrome-extension://lfnjbbnjnakmipljkljnnmnepeefkgnj":
+                return respond(self, 403, {"error": "The browser extension must bind the request."})
+            return ceremony_post(self, "login", origin)
+        if self.path in ("/rp/login/begin", "/rp/login/finish"):
+            if origin not in REMOTE_ORIGINS:
+                return respond(self, 403, {"error": "Open a trusted remote test origin."})
+            return ceremony_post(self, "login", origin)
+        return respond(self, 404, {"error": "Unknown endpoint."})
 
     def do_GET(self):
+        if self.path == "/health":
+            return respond(self, 200, {"ok": True})
         if self.path != "/protected":
-            return super().do_GET()
+            return respond(self, 404, {"error": "Unknown endpoint."})
         try:
             cookie = SimpleCookie(self.headers.get("Cookie", "")).get("bridge_session")
         except CookieError:
@@ -191,7 +223,5 @@ class FixtureHandler(SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    with ThreadingHTTPServer(("0.0.0.0", 8767), ApprovalRelay) as relay, \
-         ThreadingHTTPServer(("127.0.0.1", 8765), FixtureHandler) as fixture:
-        Thread(target=relay.serve_forever, daemon=True).start()
-        fixture.serve_forever()
+    with ThreadingHTTPServer(("0.0.0.0", 8768), AuthorityHandler) as server:
+        server.serve_forever()

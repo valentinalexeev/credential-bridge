@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -82,6 +83,7 @@ class BrowserTest(unittest.TestCase):
         server = self.enterContext(subprocess.Popen(
             ["python3", "/app/local-client/serve.py"],
             stdout=subprocess.PIPE, text=True,
+            env={**os.environ, "BRIDGE_RP_HOST": "authority"},
         ))
         self.addCleanup(server.terminate)
         self.assertIn("Mac approval page:", server.stdout.readline())
@@ -97,10 +99,10 @@ class BrowserTest(unittest.TestCase):
         code = local_wait.until(lambda browser: browser.find_element(By.ID, "code").get_property("value"))
         self.assertRegex(code, r"^[0-9a-f]{16}$")
 
-        self.browser.get("http://credential-bridge.localhost:8765/")
-        self.browser.get("http://credential-bridge.localhost:8765/protected")
+        self.browser.get("http://credential-bridge.localhost:8769/")
+        self.browser.get("http://credential-bridge.localhost:8769/protected")
         self.assertIn("Sign in with a verified passkey first.", self.browser.find_element(By.TAG_NAME, "body").text)
-        self.browser.get("http://credential-bridge.localhost:8765/")
+        self.browser.get("http://credential-bridge.localhost:8769/")
         self.browser.execute_script("""
             const fetchRequest = window.fetch.bind(window);
             window.fetch = (url, options) => {
@@ -119,6 +121,8 @@ class BrowserTest(unittest.TestCase):
         self.browser.find_element(By.ID, "login").click()
 
         approve = local_wait.until(conditions.element_to_be_clickable((By.ID, "relay-approve")))
+        self.assertIn("http://credential-bridge.localhost:8769",
+                      local.find_element(By.ID, "relay-status").text)
         approve.click()
         local_wait.until(conditions.text_to_be_present_in_element(
             (By.ID, "relay-status"), "Assertion sent to remote Chromium"))

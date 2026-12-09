@@ -19,3 +19,14 @@ export async function relayRequest(base, path, code, method = "GET", body) {
   if (!response.ok) throw new Error(`Relay request failed (HTTP ${response.status}).`);
   return response.status === 200 ? response.json() : null;
 }
+
+export async function pairingKeys(value) {
+  const code = pairingCode(value);
+  async function digest(purpose) {
+    const bytes = new TextEncoder().encode(`${purpose}:${code}`);
+    return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+      byte => byte.toString(16).padStart(2, "0")).join("");
+  }
+  const [relay, binding] = await Promise.all([digest("relay-access"), digest("rp-binding")]);
+  return { relayCode: relay.slice(0, 16), binding };
+}

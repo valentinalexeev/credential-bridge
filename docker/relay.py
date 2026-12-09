@@ -86,8 +86,15 @@ class Handler(BaseHTTPRequestHandler):
                 return 409, None
             if len(mailboxes) >= 32:
                 return 503, None
+            ticket = {"rpId": RP_ID, "challenge": challenge}
+            if "attempt" in data or "siteOrigin" in data:
+                attempt, origin = data.get("attempt"), data.get("siteOrigin")
+                if (not isinstance(attempt, str) or not 0 < len(attempt) <= 64
+                        or origin not in (f"http://{RP_ID}:8765", f"http://{RP_ID}:8769")):
+                    return 400, None
+                ticket.update(attempt=attempt, siteOrigin=origin)
             mailboxes[code] = {
-                "ticket": {"rpId": RP_ID, "challenge": challenge},
+                "ticket": ticket,
                 "expires": now + TTL,
                 "assertion": None,
             }

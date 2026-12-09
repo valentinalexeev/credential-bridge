@@ -1,3 +1,4 @@
+from os import environ
 from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -37,6 +38,7 @@ class ApprovalHandler(BaseHTTPRequestHandler):
         endpoints = {
             "/api/pair": "/pair",
             "/api/assertion": "/assertion",
+            "/rp/login/check": "/rp/login/check",
             "/rp/register/begin": "/rp/register/begin",
             "/rp/register/finish": "/rp/register/finish",
         }
@@ -51,11 +53,11 @@ class ApprovalHandler(BaseHTTPRequestHandler):
         if self.headers.get("Host") != HOSTNAME:
             return self.send_error(404)
         auth = self.headers.get("Authorization")
-        registration = endpoint.startswith("/rp/register/")
-        if not registration and not auth:
+        authority = endpoint.startswith("/rp/")
+        if not authority and not auth:
             return self.send_error(401)
         headers = {"Content-Type": "application/json"}
-        if registration:
+        if authority:
             headers["Origin"] = f"http://{HOSTNAME}"
         else:
             headers["Authorization"] = auth
@@ -69,7 +71,8 @@ class ApprovalHandler(BaseHTTPRequestHandler):
                 return self.send_error(413)
             body = self.rfile.read(size)
 
-        connection = HTTPConnection("127.0.0.1", 8767, timeout=5)
+        connection = (HTTPConnection(environ.get("BRIDGE_RP_HOST", "127.0.0.1"), 8768, timeout=5)
+                      if authority else HTTPConnection("127.0.0.1", 8767, timeout=5))
         try:
             connection.request(self.command, endpoint, body=body, headers=headers)
             response = connection.getresponse()

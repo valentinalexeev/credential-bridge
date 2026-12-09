@@ -1,12 +1,13 @@
 import { LOCAL_ORIGIN, RP_ID, readTicket } from "../chrome-diagnostic/forwarding.mjs";
 
-import { relayRequest } from "../chrome-diagnostic/relay.mjs";
+import { pairingKeys, relayRequest } from "../chrome-diagnostic/relay.mjs";
 
 const pair = document.querySelector("#pair");
 const codeOutput = document.querySelector("#code");
 const relayStatus = document.querySelector("#relay-status");
 const relayApprove = document.querySelector("#relay-approve");
 let code;
+let binding;
 let pending;
 let approving = false;
 let pollVersion = 0;
@@ -73,9 +74,11 @@ pair.addEventListener("click", async () => {
   relayApprove.disabled = true;
   relayStatus.textContent = "Connecting to the relay…";
   try {
-    await relayRequest("/api", "/pair", newCode, "POST", {});
-    code = newCode;
-    codeOutput.value = code;
+    const keys = await pairingKeys(newCode);
+    await relayRequest("/api", "/pair", keys.relayCode, "POST", {});
+    code = keys.relayCode;
+    binding = keys.binding;
+    codeOutput.value = newCode;
     relayStatus.textContent = "Enter this code in the remote extension.";
     void poll(version);
   } catch (error) {
@@ -90,14 +93,23 @@ async function poll(version) {
   try {
     const { paired, ticket } = await relayRequest("/api", "/pending", activeCode);
     if (version !== pollVersion || approving) return;
-    pending = ticket ? readTicket(ticket) : null;
-    relayApprove.disabled = pending === null;
-    if (pending) {
-      relayStatus.textContent = "Remote Chromium requested a passkey assertion.";
-    } else if (!relayStatus.textContent.startsWith("Assertion sent")) {
-      relayStatus.textContent = paired
-        ? "Remote extension paired. Waiting for a passkey request."
-        : "Enter this code in the remote extension.";
+    if (ticket) {
+      const { siteOrigin } = await rpRequest("/rp/login/check", {
+        attempt: ticket.attempt, challenge: ticket.challenge,
+        siteOrigin: ticket.siteOrigin, binding,
+      });
+      if (version !== pollVersion || approving) return;
+      pending = readTicket(ticket);
+      relayApprove.disabled = false;
+      relayStatus.textContent = `Approve sign-in for ${siteOrigin}.`;
+    } else {
+      pending = null;
+      relayApprove.disabled = true;
+      if (!relayStatus.textContent.startsWith("Assertion sent")) {
+        relayStatus.textContent = paired
+          ? "Remote extension paired. Waiting for a passkey request."
+          : "Enter this code in the remote extension.";
+      }
     }
   } catch (error) {
     if (version === pollVersion && !approving) {
@@ -134,22 +146,22 @@ relayApprove.addEventListener("click", async () => {
   }
 });
 
-async function registrationRequest(path, body) {
+async function rpRequest(path, body) {
   const response = await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error ?? `Registration failed (HTTP ${response.status}).`);
+  if (!response.ok) throw new Error(result.error ?? `Relying-party request failed (HTTP ${response.status}).`);
   return result;
 }
 
 register.addEventListener("click", () => run(async () => {
-  const { options, attempt } = await registrationRequest("/rp/register/begin", {});
+  const { options, attempt } = await rpRequest("/rp/register/begin", {});
   const publicKey = PublicKeyCredential.parseCreationOptionsFromJSON(options);
   const credential = await navigator.credentials.create({ publicKey });
-  const { account } = await registrationRequest("/rp/register/finish", {
+  const { account } = await rpRequest("/rp/register/finish", {
     attempt,
     credential: credential.toJSON(),
   });
