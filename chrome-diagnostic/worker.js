@@ -73,6 +73,7 @@ proxy.onRequestCanceled.addListener(requestId => {
 async function handle({ action, assertion, code: suppliedCode }) {
   if (["attach", "forward", "pair", "detach"].includes(action)) {
     const code = action === "pair" ? pairingCode(suppliedCode) : null;
+    if (code) await relayRequest(RELAY, "/connect", code, "POST", {});
     await proxy[action === "detach" ? "detach" : "attach"]();
     const pending = await pendingRequest();
     if (pending) await clearRequest(pending);

@@ -61,28 +61,42 @@ sign.addEventListener("click", () => run(async () => {
   return "Copy the signed assertion back to Chromium.";
 }));
 
-pair.addEventListener("click", () => {
-  code = Array.from(crypto.getRandomValues(new Uint8Array(8)), byte =>
+pair.addEventListener("click", async () => {
+  pair.disabled = true;
+  const version = ++pollVersion;
+  codeOutput.value = "";
+  const newCode = Array.from(crypto.getRandomValues(new Uint8Array(8)), byte =>
     byte.toString(16).padStart(2, "0"),
   ).join("");
-  codeOutput.value = code;
   pending = null;
   relayApprove.disabled = true;
-  relayStatus.textContent = "Enter this code in the remote extension.";
-  void poll(++pollVersion);
+  relayStatus.textContent = "Connecting to the relay…";
+  try {
+    await relayRequest("/api", "/pair", newCode, "POST", {});
+    code = newCode;
+    codeOutput.value = code;
+    relayStatus.textContent = "Enter this code in the remote extension.";
+    void poll(version);
+  } catch (error) {
+    relayStatus.textContent = error.message;
+  } finally {
+    pair.disabled = false;
+  }
 });
 
 async function poll(version) {
   const activeCode = code;
   try {
-    const request = await relayRequest("/api", "/pending", activeCode);
+    const { paired, ticket } = await relayRequest("/api", "/pending", activeCode);
     if (version !== pollVersion || approving) return;
-    pending = request ? readTicket(request) : null;
+    pending = ticket ? readTicket(ticket) : null;
     relayApprove.disabled = pending === null;
     if (pending) {
       relayStatus.textContent = "Remote Chromium requested a passkey assertion.";
-    } else if (relayStatus.textContent.startsWith("Remote Chromium")) {
-      relayStatus.textContent = "Waiting for a new remote request.";
+    } else if (!relayStatus.textContent.startsWith("Assertion sent")) {
+      relayStatus.textContent = paired
+        ? "Remote extension paired. Waiting for a passkey request."
+        : "Enter this code in the remote extension.";
     }
   } catch (error) {
     if (version === pollVersion && !approving) {

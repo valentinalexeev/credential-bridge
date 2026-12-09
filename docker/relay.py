@@ -11,6 +11,7 @@ TTL = 300
 CODE = re.compile(r"Bearer ([0-9a-f]{16})")
 CHALLENGE = re.compile(r"[A-Za-z0-9_-]{43}")
 mailboxes = {}
+pairings = {}
 lock = Lock()
 
 
@@ -51,13 +52,32 @@ class Handler(BaseHTTPRequestHandler):
             for key, entry in list(mailboxes.items()):
                 if entry["expires"] <= now:
                     del mailboxes[key]
+            for key, pairing in list(pairings.items()):
+                if pairing["expires"] <= now:
+                    del pairings[key]
+                    mailboxes.pop(key, None)
             entry = mailboxes.get(code)
             status, value = self.dispatch(code, entry, data, now)
         return self.reply(status, value)
 
     def dispatch(self, code, entry, data, now):
         endpoint = (self.command, self.path)
+        if endpoint == ("POST", "/pair"):
+            if code in pairings:
+                return 409, None
+            if len(pairings) >= 64:
+                return 503, None
+            pairings[code] = {"paired": False, "expires": now + 900}
+            return 201, None
+        pairing = pairings.get(code)
+        if not pairing:
+            return 404, None
+        if endpoint == ("POST", "/connect"):
+            pairing["paired"] = True
+            return 204, None
         if endpoint == ("POST", "/request"):
+            if not pairing["paired"]:
+                return 409, None
             challenge = data.get("challenge")
             if (data.get("rpId") != RP_ID or not isinstance(challenge, str)
                     or not CHALLENGE.fullmatch(challenge)):
@@ -73,7 +93,8 @@ class Handler(BaseHTTPRequestHandler):
             }
             return 201, None
         if endpoint == ("GET", "/pending"):
-            return (200, entry["ticket"]) if entry and not entry["assertion"] else (204, None)
+            ticket = entry["ticket"] if entry and not entry["assertion"] else None
+            return 200, {"paired": pairing["paired"], "ticket": ticket}
         if endpoint == ("POST", "/assertion"):
             if not entry or entry["ticket"]["challenge"] != data.get("challenge"):
                 return 409, None

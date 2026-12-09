@@ -34,11 +34,13 @@ class ApprovalHandler(BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
     def do_POST(self):
-        if self.path != "/api/assertion":
+        endpoints = {"/api/pair": "/pair", "/api/assertion": "/assertion"}
+        endpoint = endpoints.get(self.path)
+        if endpoint is None:
             return self.send_error(404)
         if self.headers.get("Origin") != f"http://{HOSTNAME}":
             return self.send_error(403)
-        return self.relay("/assertion")
+        return self.relay(endpoint)
 
     def relay(self, endpoint):
         if self.headers.get("Host") != HOSTNAME:
@@ -56,7 +58,7 @@ class ApprovalHandler(BaseHTTPRequestHandler):
                 return self.send_error(413)
             body = self.rfile.read(size)
 
-        connection = HTTPConnection("127.0.0.1", 8767, timeout=2)
+        connection = HTTPConnection("127.0.0.1", 8767, timeout=5)
         try:
             connection.request(self.command, endpoint, body=body,
                                headers={"Authorization": auth, "Content-Type": "application/json"})
@@ -65,7 +67,7 @@ class ApprovalHandler(BaseHTTPRequestHandler):
             if len(payload) > 16_384:
                 return self.send_error(502)
         except (OSError, HTTPException):
-            return self.send_error(502, "Start the Credential Bridge Compose relay")
+            return self.send_error(502, "Could not reach the Credential Bridge Compose relay")
         finally:
             connection.close()
         self.send_response(response.status)

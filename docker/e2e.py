@@ -94,7 +94,7 @@ class BrowserTest(unittest.TestCase):
         local_wait.until(conditions.text_to_be_present_in_element(STATUS, "Created "))
 
         local.find_element(By.ID, "pair").click()
-        code = local.find_element(By.ID, "code").get_property("value")
+        code = local_wait.until(lambda browser: browser.find_element(By.ID, "code").get_property("value"))
         self.assertRegex(code, r"^[0-9a-f]{16}$")
 
         self.browser.get("http://credential-bridge.localhost:8765/")
@@ -167,12 +167,16 @@ class RelayTest(unittest.TestCase):
                 connection.close()
 
         self.assertEqual(call("GET", "/pending", ""), (401, None))
+        self.assertEqual(call("POST", "/connect", other_code, {}), (404, None))
+        self.assertEqual(call("POST", "/pair", code, {}), (201, None))
+        self.assertEqual(call("POST", "/request", code, ticket), (409, None))
+        self.assertEqual(call("POST", "/connect", code, {}), (204, None))
         self.assertEqual(call("POST", "/request", code, ticket), (201, None))
         self.addCleanup(call, "DELETE", "/request", code, ticket)
-        self.assertEqual(call("GET", "/pending", other_code), (204, None))
-        self.assertEqual(call("GET", "/pending", code), (200, ticket))
+        self.assertEqual(call("GET", "/pending", other_code), (404, None))
+        self.assertEqual(call("GET", "/pending", code), (200, {"paired": True, "ticket": ticket}))
         result = {"challenge": ticket["challenge"], "assertion": {"test": True}}
-        self.assertEqual(call("POST", "/assertion", other_code, result), (409, None))
+        self.assertEqual(call("POST", "/assertion", other_code, result), (404, None))
         self.assertEqual(call("POST", "/assertion", code, {**result, "challenge": "b" * 43}),
                          (409, None))
         self.assertEqual(call("POST", "/assertion", code, result), (204, None))
