@@ -67,3 +67,42 @@ rejects WebAuthn creation and assertion requests across that profile.
    with no relay or local authenticator connected.
 
 Run the diagnostic unit test with `node --test tests/proxy.test.mjs`.
+
+## Docker Compose end-to-end tests
+
+Start the disposable Linux desktop from the repository root:
+
+```sh
+docker compose up --build -d --wait
+```
+
+Open [the noVNC desktop](http://127.0.0.1:6080/vnc.html?autoconnect=1&resize=scale).
+Chromium opens the fixture in the container and preloads the diagnostic
+extension. To inspect the extension or reproduce the rejection manually,
+follow the Chrome proxy diagnostic steps starting with the service worker
+console. Use the puzzle-piece menu to open **Credential Bridge Diagnostic**.
+
+Run the automated checks:
+
+```sh
+docker compose exec -T desktop python3 docker/e2e.py
+```
+
+The suite opens the noVNC page and checks for an RFB greeting over its
+WebSocket endpoint. It then uses a separate Chromium profile to verify
+that the attached extension rejects passkey creation. After detaching
+the extension, it verifies creation and assertion with Chromium's virtual
+authenticator. These tests cover the current diagnostic and local browser
+flow. Live forwarding and Apple Passwords or 1Password integration
+require separate tests.
+
+The desktop port is bound to host loopback. Use `NOVNC_PORT=16080` with
+the Compose command if port 6080 is already in use, and open noVNC on the
+chosen port. The container runs Chromium with its browser sandbox disabled.
+Use this stack with the included fixture and test profiles.
+
+Stop and remove the desktop:
+
+```sh
+docker compose down
+```

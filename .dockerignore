@@ -1,0 +1,7 @@
+*
+!fixture/
+!fixture/**
+!chrome-diagnostic/
+!chrome-diagnostic/**
+!docker/
+!docker/**
