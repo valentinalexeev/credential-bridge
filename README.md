@@ -137,8 +137,9 @@ python3 local-client/serve.py
 5. Click **Detach diagnostic** and delete the disposable passkey from
    1Password when finished.
 
-The pending request expires after 60 seconds. Repeat from step 3 after
-expiration. Forwarding covers assertions for this test RP only.
+The pending request stays open for up to five minutes. **Read pending
+request** shows how much time is left. If it expires, start a fresh request
+from step 3 and approve the new challenge. Forwarding covers assertions for this test RP only.
 The fixture checks that Chromium receives the assertion. It has no
 application server or account state and does not verify signatures.
 The Chrome proxy event lacks authenticated caller-origin metadata,

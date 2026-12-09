@@ -23,7 +23,12 @@ for (const button of buttons) {
       if (!result?.ok) throw new Error(result?.error || "The operation failed.");
       requestField.value = result.ticket ? JSON.stringify(result.ticket) : "";
       assertionField.value = "";
-      status.textContent = messages[action];
+      if (result.expiresAt) {
+        const seconds = Math.max(0, Math.ceil((result.expiresAt - Date.now()) / 1000));
+        status.textContent = `${messages[action]} About ${seconds} seconds remained when read.`;
+      } else {
+        status.textContent = messages[action];
+      }
     } catch (error) {
       status.textContent = error.message;
     } finally {

@@ -3,7 +3,7 @@ import { checkAssertion, readTicket } from "./forwarding.mjs";
 
 const proxy = chrome.webAuthenticationProxy;
 const store = chrome.storage.session;
-const MAX_AGE_MS = 60_000;
+const MAX_AGE_MS = 300_000;
 let queue = Promise.resolve();
 
 function serial(operation) {
@@ -54,8 +54,8 @@ async function handle({ action, assertion }) {
   }
 
   const pending = await pendingRequest();
-  if (!pending) throw new Error("No pending forwarding request.");
-  if (action === "read") return { ticket: pending.ticket };
+  if (!pending) throw new Error("No pending forwarding request. Start a fresh request in the remote fixture.");
+  if (action === "read") return { ticket: pending.ticket, expiresAt: pending.expiresAt };
 
   if (action === "complete") {
     if (typeof assertion !== "string" || assertion.length > 16_384) {

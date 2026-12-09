@@ -82,7 +82,7 @@ forwardButton.addEventListener("click", () => run(async () => {
     rpId: hostname,
     challenge: randomBytes(),
     userVerification: "required",
-    timeout: 60_000,
+    timeout: 300_000,
   } });
   return "Chromium received the assertion from the Mac.";
 }));
